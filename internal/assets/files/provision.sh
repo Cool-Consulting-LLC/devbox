@@ -244,11 +244,49 @@ printf 'Package: nodejs\nPin: origin deb.nodesource.com\nPin-Priority: 600\n' > 
 if [ "$need_update" = 1 ] || [ -z "$(find /var/lib/apt/lists -maxdepth 0 -mmin -1440 2>/dev/null)" ]; then
   apt_get update -q
 fi
+packages=(
+  acl
+  bind9-dnsutils
+  claude-code
+  curl
+  gh
+  golang-go
+  libssl-dev
+  nodejs
+  openvpn
+  python3-pytest
+  ruby-bundler
+  ruby-dev
+  shellcheck
+  tailscale
+  terraform
+  unzip
+  whois
+)
+# Chromium's libraries, for the Mermaid CLI below.
+packages+=(
+  fonts-liberation
+  libasound2t64
+  libatk-bridge2.0-0t64
+  libatk1.0-0t64
+  libatspi2.0-0t64
+  libnspr4
+  libnss3
+  libxdamage1
+)
+# Docker, with what its rootless mode needs.
+packages+=(
+  containerd.io
+  docker-buildx-plugin
+  docker-ce
+  docker-ce-cli
+  docker-ce-rootless-extras
+  docker-compose-plugin
+  slirp4netns
+  uidmap
+)
 # shellcheck disable=SC2086
-apt_get install -y -q acl claude-code gh golang-go nodejs python3-pytest ruby-bundler ruby-dev libssl-dev openvpn shellcheck tailscale terraform unzip \
-  libnspr4 libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libatspi2.0-0t64 libxdamage1 libasound2t64 fonts-liberation \
-  docker-ce docker-ce-cli containerd.io docker-ce-rootless-extras docker-buildx-plugin docker-compose-plugin uidmap slirp4netns \
-  $DEVBOX_EXTRA_PACKAGES
+apt_get install -y -q "${packages[@]}" $DEVBOX_EXTRA_PACKAGES
 
 # release_bin NAME VERSION SHA256_X86_64 SHA256_AARCH64 BIN...: install BINs to
 # /usr/local/bin from Astral's GitHub release tarball for NAME. uv and ruff are

@@ -36,3 +36,8 @@ docs` rather than editing `docs/config.md`. A new box script must be added to
 `SCRIPTS` (or `PYTHON`) in the Makefile, or `assets_test.go` fails. The user
 rolls changes out themselves with `devbox reprovision` or
 `devbox apply`; do not run those.
+
+## Writing style
+
+In commit messages, comments, docs and replies, write "prod" as "prod"; do not
+expand it to "production". Keep the language professional.
