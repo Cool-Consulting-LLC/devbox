@@ -86,7 +86,8 @@ var envKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 const envFlagsHelp = `  --gcloud-config NAME  CLOUDSDK_CONFIG, GOOGLE_APPLICATION_CREDENTIALS and
                         KUBECONFIG under /srv/code/.gcloud/NAME
-  --gcp-project ID      CLOUDSDK_CORE_PROJECT and GOOGLE_CLOUD_PROJECT
+  --gcp-project ID      CLOUDSDK_CORE_PROJECT, CLOUDSDK_BILLING_QUOTA_PROJECT
+                        and GOOGLE_CLOUD_PROJECT
   --region REGION       CLOUDSDK_COMPUTE_REGION
   --aws-config NAME     AWS_CONFIG_FILE and AWS_SHARED_CREDENTIALS_FILE under
                         /srv/code/.aws/NAME; store its keys with
@@ -122,7 +123,8 @@ func (f *envFlags) kv() ([]string, error) {
 		kv = append(kv, gc...)
 	}
 	if f.gcpProject != "" {
-		kv = append(kv, "CLOUDSDK_CORE_PROJECT="+f.gcpProject, "GOOGLE_CLOUD_PROJECT="+f.gcpProject)
+		kv = append(kv, "CLOUDSDK_CORE_PROJECT="+f.gcpProject,
+			"CLOUDSDK_BILLING_QUOTA_PROJECT="+f.gcpProject, "GOOGLE_CLOUD_PROJECT="+f.gcpProject)
 	}
 	if f.region != "" {
 		kv = append(kv, "CLOUDSDK_COMPUTE_REGION="+f.region)
@@ -153,7 +155,7 @@ func (f *envFlags) kv() ([]string, error) {
 // unsetAliases lets --unset take a flag name for the variables that flag sets.
 var unsetAliases = map[string][]string{
 	"gcloud-config": {"CLOUDSDK_CONFIG", "GOOGLE_APPLICATION_CREDENTIALS", "KUBECONFIG"},
-	"gcp-project":   {"CLOUDSDK_CORE_PROJECT", "GOOGLE_CLOUD_PROJECT"},
+	"gcp-project":   {"CLOUDSDK_CORE_PROJECT", "CLOUDSDK_BILLING_QUOTA_PROJECT", "GOOGLE_CLOUD_PROJECT"},
 	"region":        {"CLOUDSDK_COMPUTE_REGION"},
 	"aws-config":    {"AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE"},
 	"aws-region":    {"AWS_REGION", "AWS_DEFAULT_REGION"},

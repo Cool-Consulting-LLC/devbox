@@ -76,6 +76,13 @@ func TestEnvFlagsKV(t *testing.T) {
 	if len(got) != 4 || got[1] != "AWS_SHARED_CREDENTIALS_FILE=/srv/code/.aws/acme/credentials" || got[2] != "AWS_REGION=eu-west-1" || got[3] != "AWS_DEFAULT_REGION=eu-west-1" {
 		t.Errorf("kv(aws) = %q", got)
 	}
+	f = envFlags{gcpProject: "acme-prod"}
+	if got, err = f.kv(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, " ") != "CLOUDSDK_CORE_PROJECT=acme-prod CLOUDSDK_BILLING_QUOTA_PROJECT=acme-prod GOOGLE_CLOUD_PROJECT=acme-prod" {
+		t.Errorf("kv(gcp) = %q", got)
+	}
 	for _, bad := range []envFlags{{env: []string{"NOEQ"}}, {env: []string{"K=@secret:x"}}, {gcloudConfig: "../x"}, {awsConfig: "../x"}} {
 		if _, err := bad.kv(); err == nil {
 			t.Errorf("kv(%+v) accepted", bad)
