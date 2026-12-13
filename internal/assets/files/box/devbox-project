@@ -3,12 +3,12 @@
 #   devbox-project add <repo> <project> <subdir> [KEY=VALUE ...]
 #   devbox-project init <project> [KEY=VALUE ...]
 #   devbox-project set <project> [--recreate] [KEY=VALUE | -KEY ...]
-#   devbox-project nest <project> <new-name> <subdir|-> [--check] [--force] [KEY=VALUE ...]
+#   devbox-project rename <project> <new-name> [--check] [--force] [KEY=VALUE ...]
 #   devbox-project secrets <project>
 #   devbox-project secret-ref <project> <KEY> <secret-id>
 #   devbox-project secret-unref <project> <KEY>
 # A project is /srv/code/<project>/ holding .devbox-env and its repos, one per
-# subdirectory. An older project may be a repo itself; `nest` moves it inside.
+# subdirectory.
 set -euo pipefail
 export SSH_AUTH_SOCK=/run/devbox/ssh-agent.sock
 # DEVBOX_CODE_DIR is for tests.
@@ -158,11 +158,10 @@ project() {
 # mangle PATH: Claude Code's directory name for PATH under its projects/.
 mangle() { printf '%s' "${1//[^A-Za-z0-9]/-}"; }
 
-# claude_state SRC DST SUBDIR|-: move Claude Code's history and memory for SRC
-# and the directories under it to where they now are. SRC itself becomes DST,
-# the project root; with SUBDIR, SRC was a repo and the rest is now DST/SUBDIR.
+# claude_state SRC DST: move Claude Code's history and memory for SRC and the
+# directories under it to where they now are under DST.
 claude_state() {
-  local src=$1 dst=$2 sub=$3 base d key p rel to e
+  local src=$1 dst=$2 base d key p to e
   base=${CLAUDE_CONFIG_DIR:-$code/.home/$USER/claude}/projects
   [ -d "$base" ] || return 0
   for d in "$base"/*/; do
@@ -179,7 +178,7 @@ claude_state() {
     fi
     case $p in
       "$src") to=$dst ;;
-      "$src"/*) rel=${p#"$src"/}; if [ "$sub" = - ]; then to=$dst/$rel; else to=$dst/$sub/$rel; fi ;;
+      "$src"/*) to=$dst/${p#"$src"/} ;;
       *) continue ;;
     esac
     [ "$(mangle "$to")" = "$key" ] && continue
@@ -200,7 +199,7 @@ case ${1:-} in
     repo=${2:?repo} name=${3:?project} sub=${4:?subdir}; shift 4
     name_ok "$name"; name_ok "$sub"
     dir=$code/$name
-    [ -e "$dir/.git" ] && die "$dir is itself a repo; nest it first: devbox project nest $name"
+    [ -e "$dir/.git" ] && die "$dir is itself a repo; a project holds repos in subdirectories"
     mkdir -p "$dir"
     if [ -e "$dir/$sub/.git" ]; then echo "$dir/$sub already cloned"; else git clone "$repo" "$dir/$sub"; fi
     project "$dir" "$@"; claude_md "$dir" "$sub"
@@ -262,8 +261,8 @@ case ${1:-} in
     remove "$dir/.devbox-env" "$key"
     echo "$dir/.devbox-env: removed $key"
     ;;
-  nest)
-    name=${2:?project} new=${3:?new name} sub=${4:?subdir or -}; shift 4
+  rename)
+    name=${2:?project} new=${3:?new name}; shift 3
     check=0 force=0
     while [[ ${1:-} == --* ]]; do
       case $1 in --check) check=1 ;; --force) force=1 ;; *) die "unknown flag $1" ;; esac; shift
@@ -271,19 +270,8 @@ case ${1:-} in
     name_ok "$name"; name_ok "$new"
     src=$code/$name dst=$code/$new s=${name//./_}
     [ -f "$src/.devbox-env" ] || die "$src is not a project; to make it one: devbox project init $name"
-    if [ -e "$src/.git" ]; then
-      [ -d "$src/.git" ] || die "$src/.git is not a directory; move this one by hand"
-      if [ "$sub" = - ]; then
-        sub=$(git -C "$src" remote get-url origin 2>/dev/null | sed -E 's#/+$##; s#\.git$##; s#.*[/:]##')
-        sub=${sub:-$name}
-      fi
-      name_ok "$sub"
-    else
-      [ "$sub" = - ] || die "$src already holds its repos; --repo-dir is only for a project that is itself a repo"
-      [ "$new" != "$name" ] || die "$src already holds its repos; pass --name to rename it"
-      sub=-
-    fi
-    [ "$new" = "$name" ] || [ ! -e "$dst" ] || die "$dst already exists"
+    [ "$new" != "$name" ] || die "$src is already called $name"
+    [ ! -e "$dst" ] || die "$dst already exists"
     if [ -n "${TMUX:-}" ] && [ "$(tmux display-message -p '#S')" = "$s" ]; then
       die "this restarts the $s tmux session; run it from another session or the laptop"
     fi
@@ -298,23 +286,13 @@ case ${1:-} in
     [ "$check" = 1 ] && exit 0
 
     tmux kill-session -t "=$s" 2>/dev/null || true
-    if [ "$sub" != - ]; then
-      tmp=$(mktemp -d "$code/.nest-$name.XXXX")
-      mv "$src" "$tmp/$sub"; mkdir "$dst"; mv "$tmp/$sub" "$dst/$sub"; rmdir "$tmp"
-      for f in .devbox-env .env; do [ -e "$dst/$sub/$f" ] && mv "$dst/$sub/$f" "$dst/$f"; done
-      if [ -f "$dst/$sub/.claude/settings.local.json" ]; then
-        mkdir -p "$dst/.claude"; cp -p "$dst/$sub/.claude/settings.local.json" "$dst/.claude/"
-      fi
-      echo "moved $src to $dst/$sub"
-    else
-      mv "$src" "$dst"
-      echo "moved $src to $dst"
-    fi
-    claude_state "$src" "$dst" "$sub"
+    mv "$src" "$dst"
+    echo "moved $src to $dst"
+    claude_state "$src" "$dst"
     for kv in "$@"; do upsert "$dst/.devbox-env" "${kv%%=*}" "${kv#*=}"; done
-    settings "$dst"; exclude "$dst"; claude_md "$dst"
+    settings "$dst"; gcloud_check "$dst"; aws_check "$dst"
     QUIET=1 devbox-sessions
     echo "$dst ready; tmux session: ${new//./_}. Start claude there, in the project root."
     ;;
-  *) die "usage: devbox-project add|init|set|nest|secrets|secret-ref|secret-unref ..." ;;
+  *) die "usage: devbox-project add|init|set|rename|secrets|secret-ref|secret-unref ..." ;;
 esac

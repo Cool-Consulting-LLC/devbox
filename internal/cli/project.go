@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -23,12 +24,9 @@ and secrets. Its repos are subdirectories, one or many:
 
   /srv/code/lore/            tmux session "lore"; start claude here
     .devbox-env  CLAUDE.md
-    api/  frontend/          repos
-
-Projects made before this layout are a repo themselves; ` + "`devbox project nest`" + `
-moves one into it.`,
+    api/  frontend/          repos`,
 	}
-	cmd.AddCommand(projectAddCmd(g), projectInitCmd(g), projectSetCmd(g), projectSecretCmd(g), projectNestCmd(g))
+	cmd.AddCommand(projectAddCmd(g), projectInitCmd(g), projectSetCmd(g), projectSecretCmd(g))
 	return cmd
 }
 
@@ -310,131 +308,76 @@ func RenameSecrets(boxName, project, newName, refs string) ([]SecretMove, error)
 	return moves, nil
 }
 
-func projectNestCmd(g *globals) *cobra.Command {
-	var rf remoteFlags
-	var newName, repoDir string
-	var force bool
-	cmd := &cobra.Command{
-		Use:   "nest <project>",
-		Short: "Move a project that is a repo into the project layout, or rename a project",
-		Long: `For a project that is itself a repo, /srv/code/<project>/ with .git in it, moves
-the repo to /srv/code/<project>/<repo>/ and leaves .devbox-env, .env and the
-settings in the project root. <repo> is the name in its origin URL, or --repo-dir.
-
---name renames the project too, or only renames one already in the layout:
-/srv/code/<project> becomes /srv/code/<name>, its tmux session is renamed, and
-its secrets are copied to secrets named for the new project before the old
-ones are deleted.
-
-Either way, Claude Code's history and memory for the project and the directories
-in it move to the new paths, and the tmux session is restarted, which kills
-whatever runs in it. It refuses while Claude Code runs in the project, unless
---force. Claude Code asks once to trust the new directory.`,
-		Example: `  devbox project nest acme-api
-  devbox project nest acme-api --name acme
-  devbox project nest handshake-consulting-Lore --name lore`,
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			project := args[0]
-			to := newName
-			if to == "" {
-				to = project
-			}
-			sub := repoDir
-			if sub == "" {
-				sub = "-"
-			} else if err := checkDirName("--repo-dir", sub); err != nil {
-				return err
-			}
-			if err := checkDirName("project", project); err != nil {
-				return err
-			}
-			if err := checkDirName("--name", to); err != nil {
-				return err
-			}
-			ctx, cancel := signalCtx()
-			defer cancel()
-			b, err := g.loadLoggedIn(ctx)
-			if err != nil {
-				return err
-			}
-			t, err := rf.target(ctx, b)
-			if err != nil {
-				return err
-			}
-			words := []string{"devbox-project", "nest", project, to, sub}
-			if force {
-				words = append(words, "--force")
-			}
-			// Everything the box can refuse, before any secret is copied.
-			if err := t.Run(ctx, remote.Join(append(words, "--check")...), nil); err != nil {
-				return err
-			}
-
-			var moves []SecretMove
-			if to != project {
-				out, err := t.Output(ctx, remote.Join("devbox-project", "secrets", project))
-				if err != nil {
-					return err
-				}
-				if moves, err = RenameSecrets(b.C.Name, project, to, string(out)); err != nil {
-					return err
-				}
-			}
-			var created []string
-			undo := func() {
-				for _, id := range created {
-					if err := b.DeleteSecret(ctx, id); err != nil {
-						fmt.Fprintf(os.Stderr, "could not delete %s: %v\n", id, err)
-					}
-				}
-			}
-			for _, m := range moves {
-				v, err := b.AccessSecret(ctx, m.From)
-				if err != nil {
-					undo()
-					return fmt.Errorf("reading %s: %w", m.From, err)
-				}
-				existed, err := b.PutSecret(ctx, m.To, to, v)
-				if err != nil {
-					undo()
-					return fmt.Errorf("storing %s: %w", m.To, err)
-				}
-				if !existed {
-					created = append(created, m.To)
-				}
-				words = append(words, m.Key+"=@secret:"+m.To)
-			}
-
-			if err := t.Run(ctx, remote.Join(words...), nil); err != nil {
-				undo()
-				return err
-			}
-			for _, m := range moves {
-				if err := b.DeleteSecret(ctx, m.From); err != nil {
-					fmt.Fprintf(os.Stderr, "%s is now %s, but deleting the old secret failed: %v\n", m.From, m.To, err)
-					continue
-				}
-				fmt.Printf("secret %s is now %s\n", m.From, m.To)
-			}
-			return nil
-		},
+// renameProject moves the project to /srv/code/<to> on the box, with its
+// session, Claude Code state and the secrets named for it. kv is added to the
+// renamed project's variables.
+func renameProject(ctx context.Context, b *box.Box, t remote.Target, project, to string, force bool, kv []string) error {
+	words := []string{"devbox-project", "rename", project, to}
+	if force {
+		words = append(words, "--force")
 	}
-	cmd.Flags().StringVar(&newName, "name", "", "rename the project to this")
-	cmd.Flags().StringVar(&repoDir, "repo-dir", "", "the repo's directory inside the project (default: its name in the origin URL)")
-	cmd.Flags().BoolVar(&force, "force", false, "go ahead even while Claude Code runs in the project")
-	rf.add(cmd)
-	return cmd
+	// Everything the box can refuse, before any secret is copied.
+	if err := t.Run(ctx, remote.Join(append(words, "--check")...), nil); err != nil {
+		return err
+	}
+
+	out, err := t.Output(ctx, remote.Join("devbox-project", "secrets", project))
+	if err != nil {
+		return err
+	}
+	moves, err := RenameSecrets(b.C.Name, project, to, string(out))
+	if err != nil {
+		return err
+	}
+	var created []string
+	undo := func() {
+		for _, id := range created {
+			if err := b.DeleteSecret(ctx, id); err != nil {
+				fmt.Fprintf(os.Stderr, "could not delete %s: %v\n", id, err)
+			}
+		}
+	}
+	words = append(words, kv...)
+	for _, m := range moves {
+		v, err := b.AccessSecret(ctx, m.From)
+		if err != nil {
+			undo()
+			return fmt.Errorf("reading %s: %w", m.From, err)
+		}
+		existed, err := b.PutSecret(ctx, m.To, to, v)
+		if err != nil {
+			undo()
+			return fmt.Errorf("storing %s: %w", m.To, err)
+		}
+		if !existed {
+			created = append(created, m.To)
+		}
+		words = append(words, m.Key+"=@secret:"+m.To)
+	}
+
+	if err := t.Run(ctx, remote.Join(words...), nil); err != nil {
+		undo()
+		return err
+	}
+	for _, m := range moves {
+		if err := b.DeleteSecret(ctx, m.From); err != nil {
+			fmt.Fprintf(os.Stderr, "%s is now %s, but deleting the old secret failed: %v\n", m.From, m.To, err)
+			continue
+		}
+		fmt.Printf("secret %s is now %s\n", m.From, m.To)
+	}
+	return nil
 }
 
 func projectSetCmd(g *globals) *cobra.Command {
 	var rf remoteFlags
 	var ef envFlags
 	var unset []string
-	var recreate bool
+	var newName string
+	var recreate, force bool
 	cmd := &cobra.Command{
 		Use:   "set <project>",
-		Short: "Change a project's variables",
+		Short: "Change a project's variables, or rename it",
 		Long: `Updates /srv/code/<project>/.devbox-env and the env block in
 .claude/settings.local.json. Variables you don't name are left as they are.
 
@@ -445,13 +388,22 @@ func projectSetCmd(g *globals) *cobra.Command {
                         /srv/code/.gcloud/default and ~/.aws.
   --recreate            restart the project's tmux session now so it picks up
                         the change. This kills whatever is running in it.
+  --name NAME           rename the project: /srv/code/<project> becomes
+                        /srv/code/NAME, with its tmux session, its secrets and
+                        Claude Code's history and memory. See below.
 
 Without --recreate the running session keeps the old values. Claude Code
-sessions read settings.local.json at start, so restart those too.`,
+sessions read settings.local.json at start, so restart those too.
+
+--name copies the secrets named for the project to secrets named for NAME, then
+deletes the old ones. It restarts the tmux session, which kills whatever runs in
+it, and refuses while Claude Code runs in the project, unless --force. Claude
+Code asks once to trust the new directory. It cannot be combined with --unset.`,
 		Example: `  devbox project set acme-api --gcloud-config client-b --gcp-project acme-staging
   devbox project set acme-api --unset gcloud-config --recreate
   devbox project set acme-api --aws-config acme-staging --aws-region us-east-1
-  devbox project set acme-api --env LOG_LEVEL=debug --unset OLD_FLAG`,
+  devbox project set acme-api --env LOG_LEVEL=debug --unset OLD_FLAG
+  devbox project set acme-api --name acme`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			project := args[0]
@@ -463,8 +415,20 @@ sessions read settings.local.json at start, so restart those too.`,
 			if err != nil {
 				return err
 			}
-			if len(kv)+len(rm) == 0 && !recreate {
-				return fmt.Errorf("nothing to change; pass a variable flag, --unset or --recreate")
+			if newName != "" {
+				if err := checkDirName("project", project); err != nil {
+					return err
+				}
+				if err := checkDirName("--name", newName); err != nil {
+					return err
+				}
+				if len(rm) > 0 {
+					return fmt.Errorf("--unset cannot be combined with --name; rename first, then unset")
+				}
+			} else if force {
+				return fmt.Errorf("--force is only for --name")
+			} else if len(kv)+len(rm) == 0 && !recreate {
+				return fmt.Errorf("nothing to change; pass a variable flag, --unset, --recreate or --name")
 			}
 			ctx, cancel := signalCtx()
 			defer cancel()
@@ -475,6 +439,9 @@ sessions read settings.local.json at start, so restart those too.`,
 			t, err := rf.target(ctx, b)
 			if err != nil {
 				return err
+			}
+			if newName != "" {
+				return renameProject(ctx, b, t, project, newName, force, kv)
 			}
 			words := []string{"devbox-project", "set", project}
 			if recreate {
@@ -487,6 +454,8 @@ sessions read settings.local.json at start, so restart those too.`,
 	ef.add(cmd)
 	cmd.Flags().StringArrayVar(&unset, "unset", nil, "remove a variable, or gcloud-config|gcp-project|region|aws-config|aws-region; repeatable")
 	cmd.Flags().BoolVar(&recreate, "recreate", false, "restart the project's tmux session now")
+	cmd.Flags().StringVar(&newName, "name", "", "rename the project to this")
+	cmd.Flags().BoolVar(&force, "force", false, "with --name: go ahead even while Claude Code runs in the project")
 	rf.add(cmd)
 	return cmd
 }

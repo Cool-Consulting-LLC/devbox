@@ -660,39 +660,43 @@ exit 0
 		t.Error("init settings: want the root's only")
 	}
 
-	// nest: an old project that is a repo, with a secret ref and Claude Code state.
+	// A project root that is itself a repo is refused.
+	if out, err := sh("git", "clone", "-q", filepath.Join(dir, "up/api"), filepath.Join(code, "flat")); err != nil {
+		t.Fatal(out)
+	}
+	refuse("is itself a repo", "add", filepath.Join(dir, "up/web"), "flat", "web")
+
+	// rename: a project with a secret ref and Claude Code state.
 	old := filepath.Join(code, "old")
-	if out, err := sh("git", "clone", "-q", filepath.Join(dir, "up/api"), old); err != nil {
+	if out, err := sh("git", "clone", "-q", filepath.Join(dir, "up/api"), filepath.Join(old, "api")); err != nil {
 		t.Fatal(out)
 	}
 	write(filepath.Join(old, ".devbox-env"), "X=1\nS=@secret:devbox-old-S\n", 0o600)
 	write(filepath.Join(old, ".claude/settings.local.json"), `{"permissions":{"allow":[]},"env":{"X":"1"}}`, 0o644)
 	write(filepath.Join(claude, mangle(old), "a.jsonl"), `{"cwd":"`+old+`"}`+"\n", 0o644)
 	write(filepath.Join(claude, mangle(old), "memory/MEMORY.md"), "m", 0o644)
-	write(filepath.Join(claude, mangle(old+"/sub"), "b.jsonl"), `{"type":"x"}`+"\n"+`{"cwd":"`+old+`/sub"}`+"\n", 0o644)
+	write(filepath.Join(claude, mangle(old+"/api/sub"), "b.jsonl"), `{"type":"x"}`+"\n"+`{"cwd":"`+old+`/api/sub"}`+"\n", 0o644)
 	write(filepath.Join(claude, mangle(old+"-other"), "c.jsonl"), `{"cwd":"`+old+`-other"}`+"\n", 0o644)
-	refuse("is itself a repo", "add", filepath.Join(dir, "up/web"), "old", "web")
-	refuse("already exists", "nest", "old", "acme", "-")
-	refuse("pass --name", "nest", "acme", "acme", "-")
-	refuse("only for a project that is itself a repo", "nest", "acme", "x", "api")
-	refuse("not a project", "nest", "nope", "x", "-")
+	refuse("already exists", "rename", "old", "acme")
+	refuse("already called", "rename", "old", "old")
+	refuse("not a project", "rename", "nope", "x")
 	if out := run("secrets", "old"); out != "S devbox-old-S\n" {
 		t.Errorf("secrets: %q", out)
 	}
-	run("nest", "old", "old", "-", "--check")
-	if !exists(filepath.Join(old, ".git")) {
+	run("rename", "old", "new", "--check")
+	if !exists(filepath.Join(old, "api/.git")) {
 		t.Fatal("--check moved something")
 	}
-	run("nest", "old", "new", "-", "S=@secret:devbox-new-S")
+	run("rename", "old", "new", "Y=2", "S=@secret:devbox-new-S")
 	nw := filepath.Join(code, "new")
-	if exists(old) || !exists(filepath.Join(nw, "api/.git")) || exists(filepath.Join(nw, "api/.devbox-env")) {
-		t.Fatal("nest did not move the repo into new/api")
+	if exists(old) || !exists(filepath.Join(nw, "api/.git")) {
+		t.Fatal("rename did not move the project")
 	}
-	if e := readF(filepath.Join(nw, ".devbox-env")); e != "X=1\nS=@secret:devbox-new-S\n" {
+	if e := readF(filepath.Join(nw, ".devbox-env")); e != "X=1\nY=2\nS=@secret:devbox-new-S\n" {
 		t.Errorf("new .devbox-env: %q", e)
 	}
-	if s := readF(filepath.Join(nw, ".claude/settings.local.json")); !strings.Contains(s, "permissions") {
-		t.Errorf("root settings lost the repo's other keys: %s", s)
+	if s := readF(filepath.Join(nw, ".claude/settings.local.json")); !strings.Contains(s, "permissions") || envOf(filepath.Join(nw, ".claude/settings.local.json"))["Y"] != "2" {
+		t.Errorf("root settings: %s", s)
 	}
 	if !exists(filepath.Join(claude, mangle(nw), "memory/MEMORY.md")) || !exists(filepath.Join(claude, mangle(nw+"/api/sub"), "b.jsonl")) {
 		t.Error("Claude Code state did not follow")
@@ -700,12 +704,7 @@ exit 0
 	if !exists(filepath.Join(claude, mangle(old+"-other"), "c.jsonl")) {
 		t.Error("another project's Claude Code state moved")
 	}
-	// Rename a project already in the layout.
-	run("nest", "new", "newer", "-")
-	if !exists(filepath.Join(code, "newer/api/.git")) || !exists(filepath.Join(claude, mangle(filepath.Join(code, "newer")), "a.jsonl")) {
-		t.Error("rename did not move the project and its state")
-	}
-	if log := readF(filepath.Join(dir, "log")); !strings.Contains(log, "tmux kill-session -t =new") {
+	if log := readF(filepath.Join(dir, "log")); !strings.Contains(log, "tmux kill-session -t =old") {
 		t.Errorf("old session not killed: %s", log)
 	}
 

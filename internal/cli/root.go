@@ -55,7 +55,7 @@ Docs: README.md (what it is, how to set it up, how to use it) and docs/config.md
 		SilenceErrors: true,
 	}
 	root.PersistentFlags().StringVarP(&g.configPath, "config", "c", "devbox.yaml", "path to devbox.yaml")
-	root.PersistentFlags().StringVar(&g.name, "name", "", "override name: address a different box, e.g. devbox-test")
+	root.PersistentFlags().StringVar(&g.name, "box", "", "override name: address a different box, e.g. devbox-test")
 	root.PersistentFlags().Int64Var(&g.codeDiskGB, "code-disk-gb", 0, "override code_disk_gb")
 
 	root.AddCommand(

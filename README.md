@@ -108,7 +108,7 @@ Secrets are read from Secret Manager into the session's environment when it star
 The non-secret variables also go into `.claude/settings.local.json`, in the project root and in each repo, for Claude Code started outside the session. Claude Code reads that file from the git root it starts in, never from a parent directory, hence the copies.
 
 - `devbox project init NAME` makes a directory of repos you cloned by hand into a project.
-- `devbox project nest NAME` moves a project made before this layout, which is a repo itself, into it. `--name` renames a project too, or only renames one: it moves the directory, the tmux session, the secrets and Claude Code's history and memory. Both restart the project's session.
+- `devbox project set NAME --name NEW` renames a project: it moves the directory, the tmux session, the secrets and Claude Code's history and memory, and restarts the project's session.
 
 ### Changing the box
 
