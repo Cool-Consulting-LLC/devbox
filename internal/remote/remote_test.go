@@ -53,4 +53,10 @@ func TestParseTailnetPeer(t *testing.T) {
 	if _, err := parseTailnetPeer([]byte(stopped), "devbox"); err == nil || errors.Is(err, ErrTailnetTransient) || !strings.Contains(err.Error(), "NeedsLogin") {
 		t.Fatalf("local backend down: %v", err)
 	}
+	if _, err := parseTailnetSelf([]byte(status)); err != nil {
+		t.Fatalf("self running: %v", err)
+	}
+	if _, err := parseTailnetSelf([]byte(stopped)); err == nil || !strings.Contains(err.Error(), "NeedsLogin") {
+		t.Fatalf("self down: %v", err)
+	}
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/Cool-Consulting-LLC/devbox/internal/box"
 	"github.com/Cool-Consulting-LLC/devbox/internal/config"
@@ -107,6 +108,9 @@ config there logged in as the same account gets it, CLI login and ADC, so one
 login covers both.
 --share-login=false skips it.
 
+up starts by checking that this machine is connected to your tailnet, and
+warns loudly when it is not. It goes on either way, through IAP.
+
 From the laptop, up ends by checking that the box is online on your tailnet,
 where ssh and mosh will look for it, and says what to do when it is not. A box
 that is up but off the tailnet is still a warning, not a failure.`,
@@ -114,6 +118,7 @@ that is up but off the tailnet is still a warning, not a failure.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, cancel := signalCtx()
 			defer cancel()
+			tailnetSelfCheck(ctx)
 			b, err := g.loadLoggedIn(ctx)
 			if err != nil {
 				return err
@@ -220,6 +225,24 @@ func moshHint(ctx context.Context, b *box.Box) {
 		host = u + "@" + host
 	}
 	fmt.Printf("\nFrom now on, use the tailnet:\n  mosh %s -- ta main\n", host)
+}
+
+// tailnetSelfCheck warns, loudly, when this machine is not connected to the
+// tailnet: up still works through IAP, but ssh and mosh by name, reprovision
+// and passing the login to the box do not. It runs first, so the warning is not
+// lost under the plan and the provisioning log.
+func tailnetSelfCheck(ctx context.Context) {
+	err := remote.TailnetSelf(ctx)
+	if err == nil {
+		return
+	}
+	bar := strings.Repeat("!", 72)
+	on, off := "", ""
+	if term.IsTerminal(int(os.Stderr.Fd())) {
+		on, off = "\033[1;31m", "\033[0m"
+	}
+	fmt.Fprintf(os.Stderr, "%s%s\n!! NOT CONNECTED TO YOUR TAILNET\n!! %v\n!! ssh and mosh to the box by name will not work; up goes on through IAP.\n%s%s\n\n",
+		on, bar, err, bar, off)
 }
 
 // tailnetCheck waits for the box to be online on this machine's tailnet, where

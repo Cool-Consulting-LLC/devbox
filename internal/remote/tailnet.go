@@ -18,8 +18,27 @@ var ErrTailnetTransient = errors.New("transient")
 // missing, when this machine is not on the tailnet, and when the box is not on
 // it or offline; the last two wrap ErrTailnetTransient.
 func TailnetPeer(ctx context.Context, host string) (string, error) {
+	out, err := tailscaleStatus(ctx)
+	if err != nil {
+		return "", err
+	}
+	return parseTailnetPeer(out, host)
+}
+
+// TailnetSelf checks that this machine has the tailscale CLI and is connected
+// to the tailnet, whatever the box's state.
+func TailnetSelf(ctx context.Context) error {
+	out, err := tailscaleStatus(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = parseTailnetSelf(out)
+	return err
+}
+
+func tailscaleStatus(ctx context.Context) ([]byte, error) {
 	if _, err := exec.LookPath("tailscale"); err != nil {
-		return "", errors.New("no tailscale CLI on this machine; install it to reach the box by name")
+		return nil, errors.New("no tailscale CLI on this machine; install it to reach the box by name")
 	}
 	out, err := exec.CommandContext(ctx, "tailscale", "status", "--json").Output()
 	if err != nil {
@@ -27,9 +46,9 @@ func TailnetPeer(ctx context.Context, host string) (string, error) {
 		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
 			err = errors.New(strings.TrimSpace(string(ee.Stderr)))
 		}
-		return "", fmt.Errorf("tailscale status: %w", err)
+		return nil, fmt.Errorf("tailscale status: %w", err)
 	}
-	return parseTailnetPeer(out, host)
+	return out, nil
 }
 
 type tsStatus struct {
@@ -43,13 +62,21 @@ type tsNode struct {
 	TailscaleIPs []string
 }
 
-func parseTailnetPeer(status []byte, host string) (string, error) {
+func parseTailnetSelf(status []byte) (tsStatus, error) {
 	var st tsStatus
 	if err := json.Unmarshal(status, &st); err != nil {
-		return "", fmt.Errorf("tailscale status: %w", err)
+		return st, fmt.Errorf("tailscale status: %w", err)
 	}
 	if st.BackendState != "Running" {
-		return "", fmt.Errorf("tailscale is %s on this machine; run `tailscale up`", st.BackendState)
+		return st, fmt.Errorf("tailscale is %s on this machine; run `tailscale up`", st.BackendState)
+	}
+	return st, nil
+}
+
+func parseTailnetPeer(status []byte, host string) (string, error) {
+	st, err := parseTailnetSelf(status)
+	if err != nil {
+		return "", err
 	}
 	for _, p := range st.Peer {
 		// The first label of the MagicDNS name is what `ssh host` resolves. The
