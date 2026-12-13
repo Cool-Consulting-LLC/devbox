@@ -1,5 +1,5 @@
 #!/bin/bash
-# PreToolUse hook: deny commits, pushes and applies, remote shells and copies,
+# PreToolUse hook: deny staging, commits, pushes and applies, remote shells and copies,
 # and any AWS call that is not a read, including the whitespace, quoting, eval
 # and sh -c variants that permission globs miss. Policy, not a boundary.
 cmd=$(jq -r '.tool_input.command // ""')
@@ -14,8 +14,8 @@ deny() {
 }
 
 gitopt='([[:space:]]+(-C|-c|--git-dir|--work-tree)[[:space:]]*[^[:space:]]+|[[:space:]]+--[a-z-]+(=[^[:space:]]+)?)*'
-verbs="(git${gitopt}[[:space:]]+(commit|push)|terraform([[:space:]]+-chdir=[^[:space:]]+)?[[:space:]]+(apply|destroy)|devbox([[:space:]]+-[^[:space:]]+)*[[:space:]]+(apply|destroy))"
-grep -qE "${at}${verbs}${end}" <<<"$cmd" && deny "Commits, pushes and applies are yours."
+verbs="(git${gitopt}[[:space:]]+(add|commit|push)|terraform([[:space:]]+-chdir=[^[:space:]]+)?[[:space:]]+(apply|destroy)|devbox([[:space:]]+-[^[:space:]]+)*[[:space:]]+(apply|destroy))"
+grep -qE "${at}${verbs}${end}" <<<"$cmd" && deny "Commits, staging, pushes and applies are yours."
 
 # rsync is remote when an argument is host:path or rsync://, or it names a shell.
 remote="((ssh|scp|sftp|mosh)${end}|rsync([[:space:]][^;&|]*)?[[:space:]]([^[:space:]/:]+:|rsync://|-[a-zA-Z]*e|--rsh)"

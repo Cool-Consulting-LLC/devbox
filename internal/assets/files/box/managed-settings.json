@@ -6,6 +6,7 @@
   },
   "permissions": {
     "deny": [
+      "Bash(git add *)",
       "Bash(git commit *)",
       "Bash(git push *)",
       "Bash(terraform apply *)",

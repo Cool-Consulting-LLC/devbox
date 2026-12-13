@@ -164,6 +164,7 @@ func TestGuardHook(t *testing.T) {
 			"/usr/bin/git push", "terraform -chdir=infra apply", "terraform apply -auto-approve",
 			"devbox destroy --all", "sudo git push", "echo $(git push)", "ls | xargs git commit",
 			"git --no-pager push", "true;git push", "FOO=1 git push", "timeout 10 git push",
+			"git add .", "git add", "git -C /srv/code/x add -A",
 		},
 		"Remote": {
 			"ssh host", "sudo ssh x", "/usr/bin/scp a b:", "cd x && sftp h", "bash -c 'mosh h'",
@@ -186,7 +187,7 @@ func TestGuardHook(t *testing.T) {
 		},
 	}
 	allow := []string{
-		"git status", "git log --oneline", "terraform plan", "git commit-tree", "grep pushd file",
+		"git status", "git log --oneline", "terraform plan", "git commit-tree", "grep pushd file", "git addx",
 		"echo git push is bad", "git pushx", "devbox status", "terraform apply-something",
 		"ssh-add -l", "ssh-keygen -t ed25519", "mosh-server new", "rsync -a a/ b/",
 		"rsync -avz --exclude=.git --delete a/ b/", "git fetch", "echo ssh is down",
