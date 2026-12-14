@@ -505,7 +505,7 @@ func TestMakeLintCoversBoxScripts(t *testing.T) {
 	}
 	for _, f := range boxFiles {
 		switch filepath.Ext(f.src) {
-		case ".json", ".conf", ".service", ".timer", ".apparmor", ".asc":
+		case ".json", ".conf", ".service", ".timer", ".apparmor", ".asc", ".md":
 			continue
 		}
 		if strings.HasSuffix(f.src, "/.ssh/config") || strings.HasSuffix(f.src, "/.gitconfig") ||
